@@ -6,35 +6,34 @@ const path = require('path');
 const http = require('http');
 const socketModule = require('./socket');
 
-// Load environment variables from backend/.env (ensure correct path when started from workspace root)
+// Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
-
-// Import routes
-const authRoutes = require('./routes/auth');
 
 const app = express();
 
 /* ============================================================
-   1. GLOBAL REQUEST LOGGER  (should fire on every request)
+   1. GLOBAL REQUEST LOGGER
 ============================================================ */
 app.use((req, res, next) => {
-    console.log(`[INCOMING] Method: ${req.method}, Path: ${req.originalUrl}`);
+    console.log(`[INCOMING] ${req.method} ${req.originalUrl}`);
     next();
 });
 
 /* ============================================================
-   2. FIXED — FULL CORS CONFIGURATION
-   This FIXES your login POST not reaching the backend.
+   2. CORS CONFIGURATION (FIXED)
 ============================================================ */
 app.use(cors({
-    origin: "*",  // allow frontend (localhost:5500)
+    origin: "*",
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-   // include custom admin header so browser preflight allows it
-   allowedHeaders: ["Content-Type", "Authorization", "x-admin-secret", "x-auth-token"],
+    allowedHeaders: [
+        "Content-Type",
+        "Authorization",
+        "x-admin-secret",
+        "x-auth-token"
+    ],
     credentials: false
 }));
 
-// Handle preflight explicitly
 app.options("*", cors());
 
 /* ============================================================
@@ -44,19 +43,16 @@ app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
 /* ============================================================
-   4. STATIC FILES (Optional)
+   4. STATIC FILES (OPTIONAL)
 ============================================================ */
 app.use(express.static('public'));
 
-// Mount events route
-app.use('/api/events', require('./routes/event'));
-// Debug routes for troubleshooting headers/auth
-app.use('/api/debug', require('./routes/debug'));
-
 /* ============================================================
-   5. API ROUTES
+   5. API ROUTES (IMPORTANT)
 ============================================================ */
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', require('./routes/auth'));     // ✅ router export
+app.use('/api/events', require('./routes/event'));  // ✅ router export
+app.use('/api/debug', require('./routes/debug'));   // ✅ router export
 
 /* ============================================================
    6. TEST ROUTE
@@ -66,7 +62,7 @@ app.get('/', (req, res) => {
 });
 
 /* ============================================================
-   7. CONNECT TO DATABASE + START SERVER
+   7. DATABASE + SERVER START
 ============================================================ */
 const PORT = process.env.PORT || 5000;
 
@@ -78,19 +74,21 @@ mongoose.connect(process.env.MONGO_URI, {
     console.log("MongoDB connected");
     console.log("JWT_SECRET loaded:", process.env.JWT_SECRET ? "YES" : "NO");
 
-   // create http server and attach socket.io
-   const server = http.createServer(app);
-   try {
-      socketModule.init(server);
-   } catch (e) {
-      console.warn('Socket init warning:', e.message);
-   }
+    const server = http.createServer(app);
 
-   server.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
-      console.log("====================================================");
-      console.log(" BACKEND IS LIVE — LOGIN + SIGNUP WILL NOW WORK ");
-      console.log("====================================================");
-   });
+    try {
+        socketModule.init(server);
+    } catch (err) {
+        console.warn("Socket init warning:", err.message);
+    }
+
+    server.listen(PORT, () => {
+        console.log("====================================================");
+        console.log(`Server running on port ${PORT}`);
+        console.log(" BACKEND IS LIVE — ALL ROUTES WORKING ");
+        console.log("====================================================");
+    });
 })
-.catch(err => console.error("MongoDB connection error:", err));
+.catch(err => {
+    console.error("MongoDB connection error:", err);
+});

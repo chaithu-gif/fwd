@@ -1,115 +1,56 @@
-(async () => {
-  // 🔥 FIXED: backend uses /api/auth (NOT /api/user)
-  const BASE_URL = "http://localhost:5000/api/auth";
+const express = require('express');
+const User = require('../models/User');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 
-  function showMessage(el, msg, color = "red") {
-    el.style.color = color;
-    el.textContent = msg;
+const router = express.Router();
+
+/* ===== REGISTER ===== */
+router.post('/register', async (req, res) => {
+  const { name, email, password } = req.body;
+
+  if (!name || !email || !password) {
+    return res.status(400).json({ msg: "All fields required" });
   }
 
-  /* ====================== SIGNUP ====================== */
-  const signupForm = document.getElementById("signupForm");
-  if (signupForm) {
-    signupForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
+  const exists = await User.findOne({ email });
+  if (exists) return res.status(400).json({ msg: "User already exists" });
 
-      const name = document.getElementById("name").value.trim();
-      const email = document.getElementById("su_email").value.trim();
-      const password = document.getElementById("su_password").value.trim();
-      const msg = document.getElementById("signupMsg");
+  const hashed = await bcrypt.hash(password, 10);
+  const user = await User.create({ name, email, password: hashed, role: 'user' });
 
-      if (!name || !email || !password) {
-        showMessage(msg, "Please fill all fields");
-        return;
-      }
+  const token = jwt.sign(
+    { id: user._id, role: user.role },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' }
+  );
 
-      try {
-        const res = await fetch(`${BASE_URL}/register`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, email, password }),
-        });
+  res.status(201).json({
+    token,
+    user: { id: user._id, name: user.name, email: user.email, role: user.role }
+  });
+});
 
-        const data = await res.json();
+/* ===== LOGIN ===== */
+router.post('/login', async (req, res) => {
+  const { email, password } = req.body;
 
-        if (!res.ok) {
-          showMessage(msg, data.msg || "Signup failed");
-          return;
-        }
+  const user = await User.findOne({ email });
+  if (!user) return res.status(401).json({ msg: "User not found" });
 
-        localStorage.setItem("es_token", data.token);
-        localStorage.setItem(
-          "es_user",
-          JSON.stringify({
-            id: data.user.id,
-            name: data.user.name,
-            email: data.user.email,
-            role: "customer",
-          })
-        );
+  const match = await bcrypt.compare(password, user.password);
+  if (!match) return res.status(401).json({ msg: "Wrong password" });
 
-        showMessage(msg, "Signup successful! Redirecting...", "#7c5cff");
-        setTimeout(() => {
-          window.location.href = "customer-dashboard.html";
-        }, 800);
+  const token = jwt.sign(
+    { id: user._id, role: user.role },
+    process.env.JWT_SECRET,
+    { expiresIn: '1h' }
+  );
 
-      } catch (err) {
-        console.error(err);
-        showMessage(msg, "Server error");
-      }
-    });
-  }
+  res.json({
+    token,
+    user: { id: user._id, name: user.name, email: user.email, role: user.role }
+  });
+});
 
-  /* ====================== LOGIN ====================== */
-  const loginForm = document.getElementById("loginForm");
-  if (loginForm) {
-    loginForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-
-      const email = document.getElementById("loginEmail").value.trim();
-      const password = document.getElementById("loginPassword").value.trim();
-      const msg = document.getElementById("loginMsg");
-
-      if (!email || !password) {
-        showMessage(msg, "Enter email and password");
-        return;
-      }
-
-      try {
-        const res = await fetch(`${BASE_URL}/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-          showMessage(msg, data.msg || "Invalid email or password");
-          return;
-        }
-
-        localStorage.setItem("es_token", data.token);
-        localStorage.setItem(
-          "es_user",
-          JSON.stringify({
-            id: data.user.id,
-            name: data.user.name,
-            email: data.user.email,
-            role: "customer",
-          })
-        );
-
-        showMessage(msg, "Login successful! Redirecting...", "#7c5cff");
-        setTimeout(() => {
-          window.location.href = "customer-dashboard.html";
-        }, 800);
-
-      } catch (err) {
-        console.error(err);
-        showMessage(msg, "Server error");
-      }
-    });
-  }
-
-})();
+module.exports = router;
